@@ -2,7 +2,6 @@ from pathlib import Path
 import sqlite3
 import json
 import sys
-import math
 
 DB_PATH = Path(__file__).resolve().parent/"data"/"app.db"
 recipes_path = Path(__file__).resolve().parent/"data"/"recipes.json"
@@ -72,6 +71,100 @@ def normalize(ingredient: str) -> str:
 		return " "
 	return res
 
+def isingredientvalid(i: dict) -> bool:
+	#kcal
+	if not (("kcal" in i.keys()) and isinstance(i["kcal"], int) and not
+		isinstance(i["kcal"], bool) and (i["kcal"] >= 0)):
+		return False
+
+	#proteins
+	if not (("proteins" in i.keys()) and isinstance(i["proteins"], int) and not
+		isinstance(i["proteins"], bool) and (i["proteins"] >= 0)):
+		return False
+
+	#carbohydrates
+	if not (("carbohydrates" in i.keys()) and isinstance(i["carbohydrates"], int) and not
+		isinstance(i["carbohydrates"], bool) and (i["carbohydrates"] >= 0)):
+		return False
+
+	#fats
+	if not (("fats" in i.keys()) and isinstance(i["fats"], int) and not
+		isinstance(i["fats"], bool) and (i["fats"] >= 0)):
+		return False
+
+	return True
+
+def isrecipevalid(r: dict, valid_ingredients: set) -> bool:
+	#cookig_h
+	if not (("cooking_h" in r.keys()) and isinstance(r["cooking_h"], int) and not
+		isinstance(r["cooking_h"], bool) and  (r["cooking_h"] >= 0)):
+		return False
+
+	#cooking_min
+	if not(("cooking_min" in r.keys()) and isinstance(r["cooking_min"], int) and not
+		isinstance(r["cooking_min"], bool) and (r["cooking_min"] >= 0) and
+		(r["cooking_h"] + r["cooking_min"] != 0)):
+		return False
+
+	#servings
+	if not(("servings" in r.keys()) and isinstance(r["servings"], int) and not
+		isinstance(r["servings"], bool) and (r["servings"] > 0)):
+		return False
+
+	#instructions
+	if not (("instructions" in r.keys()) and isinstance(r["instructions"], str)):
+		return False
+
+	#ingredients
+	if not (("ingredients" in r.keys()) and isinstance(r["ingredients"], list)):
+		return False
+
+	ingredients = set()
+
+	for i in r["ingredients"]:
+		#checking that all ingredients are dictionaries
+		if isinstance(i, dict):
+
+			#checking for all the needed fields
+			if not (("name" in i.keys()) and ("quantity" in i.keys()) and
+				("unit" in i.keys()) and ("sort_order" in i.keys())):
+				return False
+
+			#checking for proper data types
+			if not (isinstance(i["quantity"], (int, float)) and not isinstance(i["quantity"], bool) and
+				isinstance(i["unit"], str) and isinstance(i["sort_order"], int) and not
+				isinstance(i["sort_order"], bool)):
+				return False
+
+			#checking that unit exists
+			if normalize(i["unit"]) == " ":
+				return False
+
+ 			#checking that the quantity is pozitive
+			if i["quantity"] <= 0:
+				return False
+
+			#normalizing ingredient names
+			if isinstance(i["name"], str):
+				i["name"] = normalize(i["name"])
+			else:
+				return False
+
+			#checking that the ingredients exist
+			if (i["name"] not in valid_ingredients) or i["name"] == " ":
+				return False
+
+			#no repeating ingredients
+			if i["name"] in ingredients:
+				return False
+			else:
+				ingredients.add(i["name"])
+
+		else:
+			return False
+
+	return True
+
 #initializing the database
 create_tables()
 
@@ -92,55 +185,19 @@ if isinstance(i_data, list):
 	for i in i_data:
 		#checking that i is a dictionary
 		if isinstance(i, dict):
-			#kcal
-			if not (("kcal" in i.keys()) and isinstance(i["kcal"], int) and not
-				isinstance(i["kcal"], bool) and (i["kcal"] >= 0)):
-				wrong_pos.add(pos)
-				pos += 1
-				continue
+			if isingredientvalid(i):
+				#name
+				if ("name" in i.keys()) and isinstance(i["name"], str):
+					#normalizing names
+					i["name"] = normalize(i["name"])
 
-			#proteins
-			if not (("proteins" in i.keys()) and isinstance(i["proteins"], int) and not
-				isinstance(i["proteins"], bool) and (i["proteins"] >= 0)):
-				wrong_pos.add(pos)
-				pos += 1
-				continue
-
-			#carbohydrates
-			if not (("carbohydrates" in i.keys()) and isinstance(i["carbohydrates"], int) and not
-				isinstance(i["carbohydrates"], bool) and (i["carbohydrates"] >= 0)):
-				wrong_pos.add(pos)
-				pos += 1
-				continue
-
-			#fats
-			if not (("fats" in i.keys()) and isinstance(i["fats"], int) and not
-				isinstance(i["fats"], bool) and (i["fats"] >= 0)):
-				wrong_pos.add(pos)
-				pos += 1
-				continue
-
-			#name
-			if ("name" in i.keys()) and isinstance(i["name"], str):
-				#normalizing names
-				i["name"] = normalize(i["name"])
-
-				#no duplicates
-				if i["name"] in valid_ingredients or i["name"] == " ":
-					wrong_pos.add(pos)
-					pos += 1
-					continue
-				else:
-					valid_ingredients.add(i["name"])
-			else:
-				wrong_pos.add(pos)
-				pos += 1
-				continue
-
-			pos += 1
-		else:
-			wrong_pos.add(pos)
-			pos += 1
+					#no duplicates
+					if i["name"] not in valid_ingredients and i["name"] != " ":
+						valid_ingredients.add(i["name"])
+						pos += 1
+						continue
+		wrong_pos.add(pos)
+		pos += 1
 else:
 	sys.exit("The data/ingredients.json file doesn't have the right format")
 
@@ -158,133 +215,16 @@ if isinstance(r_data, list):
 	for r in r_data:
 		#checking that r is a dictionary
 		if isinstance(r, dict):
-			ingredients = set()
-			skip = False
-
-			#cookig_h
-			if not (("cooking_h" in r.keys()) and isinstance(r["cooking_h"], int) and not
-				isinstance(r["cooking_h"], bool) and  (r["cooking_h"] >= 0)):
-				wrong_pos.add(pos)
-				pos += 1
-				continue
-
-			#cooking_min
-			if not(("cooking_min" in r.keys()) and isinstance(r["cooking_min"], int) and not
-				isinstance(r["cooking_min"], bool) and (r["cooking_min"] >= 0) and
-				(r["cooking_h"] + r["cooking_min"] != 0)):
-				wrong_pos.add(pos)
-				pos += 1
-				continue
-
-			#servings
-			if not(("servings" in r.keys()) and isinstance(r["servings"], int) and not
-				isinstance(r["servings"], bool) and (r["servings"] > 0)):
-				wrong_pos.add(pos)
-				pos += 1
-				continue
-
-			#instructions
-			if not (("instructions" in r.keys()) and isinstance(r["instructions"], str)):
-				wrong_pos.add(pos)
-				pos += 1
-				continue
-
-			#ingredients
-			if not (("ingredients" in r.keys()) and isinstance(r["ingredients"], list) and
-				len(r["ingredients"]) > 0):
-				wrong_pos.add(pos)
-				pos += 1
-				continue
-
-			for i in r["ingredients"]:
-				#checking that all ingredients are dictionaries
-				if isinstance(i, dict):
-					#checking for all the needed fields
-					if not (("name" in i.keys()) and ("quantity" in i.keys()) and
-						("unit" in i.keys()) and ("sort_order" in i.keys())):
-						wrong_pos.add(pos)
+			if isrecipevalid(r, valid_ingredients):
+				#no repeating titles
+				if ("title" in r.keys()) and isinstance(r["title"], str):
+					title = normalize(r["title"])
+					if (title != " ") and (title not in valid_recipes):
+						valid_recipes.add(title)
 						pos += 1
-						skip = True
-						break
-
-					#checking for proper data types
-					if not (isinstance(i["quantity"], (int, float)) and not
-						isinstance(i["quantity"], bool) and
-						isinstance(i["unit"], str) and
-						isinstance(i["sort_order"], int) and not
-						isinstance(i["sort_order"], bool)):
-						wrong_pos.add(pos)
-						pos += 1
-						skip = True
-						break
-
-					#checking that unit exists
-					if normalize(i["unit"]) == " ":
-						wrong_pos.add(pos)
-						pos += 1
-						skip = True
-						break
-
-					#checking that the quantity is pozitive
-					if i["quantity"] <= 0 or not math.isfinite(i["quantity"]):
-						wrong_pos.add(pos)
-						pos += 1
-						skip = True
-						break
-
-					#normalizing ingredient names
-					if isinstance(i["name"], str):
-						i["name"] = normalize(i["name"])
-					else:
-						wrong_pos.add(pos)
-						pos += 1
-						skip = True
-						break
-
-					#checking that the ingredients exist
-					if (i["name"] not in valid_ingredients) or i["name"] == " ":
-						wrong_pos.add(pos)
-						pos += 1
-						skip = True
-						break
-
-					#no repeating ingredients
-					if i["name"] in ingredients:
-						wrong_pos.add(pos)
-						pos += 1
-						skip = True
-						break
-					else:
-						ingredients.add(i["name"])
-
-				else:
-					wrong_pos.add(pos)
-					pos += 1
-					break
-
-			if skip:
-				continue
-
-			#no repeating titles
-			if ("title" in r.keys()) and isinstance(r["title"], str):
-				title = normalize(r["title"])
-				if (title != " ") and (title not in valid_recipes):
-					valid_recipes.add(title)
-				else:
-					wrong_pos.add(pos)
-					pos += 1
-					continue
-
-			else:
-				wrong_pos.add(pos)
-				pos += 1
-				continue
-
-			pos += 1
-
-		else:
-			wrong_pos.add(pos)
-			pos += 1
+						continue
+		wrong_pos.add(pos)
+		pos += 1
 else:
 	sys.exit("The data/recipes.json file doesn't have the right format")
 
