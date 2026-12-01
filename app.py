@@ -10,6 +10,7 @@ from fastapi.templating import Jinja2Templates
 
 import db
 import nutrition
+import recommender
 
 BASE_DIR = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
@@ -22,16 +23,19 @@ def index(request: Request) -> HTMLResponse:
     """Render the fridge ingredient selection page (Component 3.2)."""
     conn = db.get_connection()
     try:
-        ingredients = conn.execute(
-            "SELECT ingredient_id, name FROM ingredients ORDER BY name ASC"
-        ).fetchall()
+        ingredients = recommender.get_all_ingredients(conn)
     finally:
         conn.close()
 
     return templates.TemplateResponse(
         request=request,
         name="index.html",
-        context={"ingredients": ingredients},
+        context={
+            "ingredients": ingredients,
+            "selected_ids": [],
+            "max_time": "",
+            "strict_mode": False,
+        },
     )
 
 
@@ -61,58 +65,45 @@ def list_recipes(request: Request) -> HTMLResponse:
 def match_recipes(
     request: Request,
     ingredient_ids: list[int] = Form(default=[]),
+    max_time: str = Form(default=""),
+    strict_mode: bool = Form(default=False),
 ) -> HTMLResponse:
     """Match recipes against selected fridge ingredients (Component 3.3)."""
     selected = set(ingredient_ids)
-    matched_recipes: list[dict] = []
+    max_minutes = int(max_time) if max_time.isdigit() and int(max_time) > 0 else None
 
-    if selected:
-        conn = db.get_connection()
-        try:
-            recipes = conn.execute(
-                "SELECT recipe_id, title, cooking_h, cooking_min, servings FROM recipes"
-            ).fetchall()
-            links = conn.execute(
-                "SELECT recipe_id, ingredient_id FROM recipe_ingredients"
-            ).fetchall()
-        finally:
-            conn.close()
-
-        recipe_ingredients_map: dict[int, set[int]] = {}
-        for link in links:
-            recipe_ingredients_map.setdefault(link["recipe_id"], set()).add(
-                link["ingredient_id"]
-            )
-
-        for recipe in recipes:
-            req_ids = recipe_ingredients_map.get(recipe["recipe_id"], set())
-            if not req_ids:
-                continue
-            matched_count = len(req_ids & selected)
-            if matched_count == 0:
-                continue
-            match_percent = round((matched_count / len(req_ids)) * 100)
-            matched_recipes.append(
-                {
-                    "recipe_id": recipe["recipe_id"],
-                    "title": recipe["title"],
-                    "cooking_h": recipe["cooking_h"],
-                    "cooking_min": recipe["cooking_min"],
-                    "servings": recipe["servings"],
-                    "matched_count": matched_count,
-                    "total_ingredients": len(req_ids),
-                    "match_percent": match_percent,
-                }
-            )
-
-        matched_recipes.sort(
-            key=lambda r: (-r["match_percent"], -r["matched_count"], r["title"])
+    conn = db.get_connection()
+    try:
+        matched_recipes = recommender.recommend_recipes(
+            conn=conn,
+            selected_ids=selected,
+            max_cooking_minutes=max_minutes,
+            strict_mode=strict_mode,
         )
+        selected_names = [
+            row["name"]
+            for row in recommender.get_all_ingredients(conn)
+            if row["ingredient_id"] in selected
+        ]
+    finally:
+        conn.close()
+
+    page_title = (
+        "Ready to Cook Now (100% Match)"
+        if strict_mode
+        else "Recommended Recipes"
+    )
 
     return templates.TemplateResponse(
         request=request,
         name="results.html",
-        context={"recipes": matched_recipes, "page_title": "Matching Recipes"},
+        context={
+            "recipes": matched_recipes,
+            "page_title": page_title,
+            "selected_names": selected_names,
+            "strict_mode": strict_mode,
+            "max_time": max_minutes,
+        },
     )
 
 
