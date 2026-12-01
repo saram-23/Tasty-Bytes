@@ -71,7 +71,7 @@ def normalize(ingredient: str) -> str:
 		return " "
 	return res
 
-def isingredientvalid(i: dict) -> bool:
+def is_ingredient_valid(i: dict) -> bool:
 	#kcal
 	if not (("kcal" in i.keys()) and isinstance(i["kcal"], int) and not
 		isinstance(i["kcal"], bool) and (i["kcal"] >= 0)):
@@ -94,7 +94,7 @@ def isingredientvalid(i: dict) -> bool:
 
 	return True
 
-def isrecipevalid(r: dict, valid_ingredients: set) -> bool:
+def is_recipe_valid(r: dict, valid_ingredients: set) -> bool:
 	#cookig_h
 	if not (("cooking_h" in r.keys()) and isinstance(r["cooking_h"], int) and not
 		isinstance(r["cooking_h"], bool) and  (r["cooking_h"] >= 0)):
@@ -165,119 +165,139 @@ def isrecipevalid(r: dict, valid_ingredients: set) -> bool:
 
 	return True
 
-#initializing the database
-create_tables()
+def map_ingredients() -> dict:
+	ingredient_key = {}
+	conn = get_connection()
+	try:
+		with conn:
+			cursor = conn.execute("SELECT name, ingredient_id FROM ingredients ORDER BY ingredient_id")
+			for name, ingredient_id in cursor:
+				ingredient_key.update({name: ingredient_id})
+	finally:
+		conn.close()
 
-#turning the .json files into lists of dictionaries
-with open(ingredients_path, mode="r", encoding="utf-8") as read_ingredients:
-	i_data = json.load(read_ingredients)
+	return ingredient_key
 
-with open(recipes_path, mode="r", encoding="utf-8") as read_recipes:
-	r_data = json.load(read_recipes)
+def map_recipes() -> dict:
+	recipe_key = {}
+	conn = get_connection()
+	try:
+		with conn:
+			cursor = conn.execute("SELECT title, recipe_id FROM recipes ORDER BY recipe_id")
+			for title, recipe_id in cursor:
+				recipe_key.update({title: recipe_id})
+	finally:
+		conn.close()
 
-#normalizing ingredients
-pos = 0;
-valid_ingredients = set()
-wrong_pos = set()
+	return recipe_key
 
-#checking that i_data is a list
-if isinstance(i_data, list):
-	for i in i_data:
-		#checking that i is a dictionary
-		if isinstance(i, dict):
-			if isingredientvalid(i):
-				#name
-				if ("name" in i.keys()) and isinstance(i["name"], str):
-					#normalizing names
-					i["name"] = normalize(i["name"])
+#creating the initial database
+if __name__ == "__main__":
+	#initializing the database
+	create_tables()
 
-					#no duplicates
-					if i["name"] not in valid_ingredients and i["name"] != " ":
-						valid_ingredients.add(i["name"])
-						pos += 1
-						continue
-		wrong_pos.add(pos)
-		pos += 1
-else:
-	sys.exit("The data/ingredients.json file doesn't have the right format")
+	#turning the .json files into lists of dictionaries
+	with open(ingredients_path, mode="r", encoding="utf-8") as read_ingredients:
+		i_data = json.load(read_ingredients)
 
+	with open(recipes_path, mode="r", encoding="utf-8") as read_recipes:
+		r_data = json.load(read_recipes)
 
-for i in sorted(wrong_pos, reverse=True):
-	i_data.pop(i)
+	#normalizing ingredients
+	pos = 0;
+	valid_ingredients = set()
+	wrong_pos = set()
 
-#normalizing recipes
-pos = 0
-valid_recipes = set()
-wrong_pos = set()
-
-#checking that r_data is a list
-if isinstance(r_data, list):
-	for r in r_data:
-		#checking that r is a dictionary
-		if isinstance(r, dict):
-			if isrecipevalid(r, valid_ingredients):
-				#no repeating titles
-				if ("title" in r.keys()) and isinstance(r["title"], str):
-					title = normalize(r["title"])
-					if (title != " ") and (title not in valid_recipes):
-						valid_recipes.add(title)
-						pos += 1
-						continue
-		wrong_pos.add(pos)
-		pos += 1
-else:
-	sys.exit("The data/recipes.json file doesn't have the right format")
-
-
-for i in sorted(wrong_pos, reverse=True):
-	r_data.pop(i)
-
-#populating the database
-conn = get_connection()
-cursor = conn.cursor()
-
-try:
-	with conn:
-		#populating the ingredients table
+	#checking that i_data is a list
+	if isinstance(i_data, list):
 		for i in i_data:
-			conn.execute("""
-				INSERT OR IGNORE INTO ingredients (name, kcal, proteins, carbohydrates, fats)
-				VALUES (:name, :kcal, :proteins, :carbohydrates, :fats)
-				""",
-				i
-			)
+			#checking that i is a dictionary
+			if isinstance(i, dict):
+				if is_ingredient_valid(i):
+					#name
+					if ("name" in i.keys()) and isinstance(i["name"], str):
+						#normalizing names
+						i["name"] = normalize(i["name"])
 
-		#mapping ingredients to ids
-		ingredient_key = {}
+						#no duplicates
+						if i["name"] not in valid_ingredients and i["name"] != " ":
+							valid_ingredients.add(i["name"])
+							pos += 1
+							continue
+			wrong_pos.add(pos)
+			pos += 1
+	else:
+		sys.exit("The data/ingredients.json file doesn't have the right format")
 
-		cursor = conn.execute("SELECT name, ingredient_id FROM ingredients ORDER BY ingredient_id")
-		for name, ingredient_id in cursor:
-			ingredient_key.update({name: ingredient_id})
 
-		#populating the recipes table
+	for i in sorted(wrong_pos, reverse=True):
+		i_data.pop(i)
+
+	#normalizing recipes
+	pos = 0
+	valid_recipes = set()
+	wrong_pos = set()
+
+	#checking that r_data is a list
+	if isinstance(r_data, list):
 		for r in r_data:
-			conn.execute("""
-				INSERT OR IGNORE INTO recipes (title, cooking_h, cooking_min, servings, instructions)
-				VALUES (:title, :cooking_h, :cooking_min, :servings, :instructions)
-				""",
-				r
-			)
+			#checking that r is a dictionary
+			if isinstance(r, dict):
+				if is_recipe_valid(r, valid_ingredients):
+					#no repeating titles
+					if ("title" in r.keys()) and isinstance(r["title"], str):
+						title = normalize(r["title"])
+						if (title != " ") and (title not in valid_recipes):
+							valid_recipes.add(title)
+							pos += 1
+							continue
+			wrong_pos.add(pos)
+			pos += 1
+	else:
+		sys.exit("The data/recipes.json file doesn't have the right format")
 
-		#mapping recipes to ids
-		recipe_key = {}
 
-		cursor = conn.execute("SELECT title, recipe_id FROM recipes ORDER BY recipe_id")
-		for title, recipe_id in cursor:
-			recipe_key.update({title: recipe_id})
+	for i in sorted(wrong_pos, reverse=True):
+		r_data.pop(i)
 
-		#populating recipe_ingredients table
-		for r in r_data:
-			for i in r["ingredients"]:
+	#populating the database
+	conn = get_connection()
+	cursor = conn.cursor()
+
+	try:
+		with conn:
+			#populating the ingredients table
+			for i in i_data:
 				conn.execute("""
-					INSERT OR IGNORE INTO recipe_ingredients (recipe_id, ingredient_id, quantity, unit, sort_order)
-					VALUES (?, ?, ?, ?, ?)
+					INSERT OR IGNORE INTO ingredients (name, kcal, proteins, carbohydrates, fats)
+					VALUES (:name, :kcal, :proteins, :carbohydrates, :fats)
 					""",
-					(recipe_key.get(r["title"]), ingredient_key.get(i["name"]), i["quantity"], i["unit"], i["sort_order"])
+					i
 				)
-finally:
-	conn.close()
+
+			#mapping ingredients to ids
+			ingredient_key = map_ingredients()
+
+			#populating the recipes table
+			for r in r_data:
+				conn.execute("""
+					INSERT OR IGNORE INTO recipes (title, cooking_h, cooking_min, servings, instructions)
+					VALUES (:title, :cooking_h, :cooking_min, :servings, :instructions)
+					""",
+					r
+				)
+
+			#mapping recipes to ids
+			recipe_key = map_recipes()
+
+			#populating recipe_ingredients table
+			for r in r_data:
+				for i in r["ingredients"]:
+					conn.execute("""
+						INSERT OR IGNORE INTO recipe_ingredients (recipe_id, ingredient_id, quantity, unit, sort_order)
+						VALUES (?, ?, ?, ?, ?)
+						""",
+						(recipe_key.get(r["title"]), ingredient_key.get(i["name"]), i["quantity"], i["unit"], i["sort_order"])
+					)
+	finally:
+		conn.close()
