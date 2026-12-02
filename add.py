@@ -1,11 +1,12 @@
 import sqlite3
 from db import get_connection, map_recipes, normalize, map_ingredients
-from fastapi import FastAPI, Form, Request, status
+from fastapi import FastAPI, Form, Request, status, APIRouter
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-app = FastAPI()
+router = APIRouter()
 templates = Jinja2Templates(directory="templates")
+
 #won't be updated if any more ingredients will be added in the database
 #but so far this shouldn't be possible
 ingredients = [
@@ -13,7 +14,7 @@ ingredients = [
 	for name, ing_id in map_ingredients().items()
 ]
 
-@app.get("/recipes/new", response_class=HTMLResponse)
+@router.get("/recipes/new", response_class=HTMLResponse)
 async def get_new_recipe_form(request: Request):
 	return templates.TemplateResponse(
 		request=request,
@@ -29,7 +30,7 @@ def pass_error(request: Request, error: str, submitted_form: dict, filename: str
 			"error": error},
 		status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
-@app.post("/recipes/new")
+@router.post("/recipes/new")
 async def create_recipe(
 	request: Request,
 	title: str = Form(default=''),
@@ -106,6 +107,8 @@ async def create_recipe(
 			submitted_form)
 
 	#checking ingredients
+	accepted_units = ["g", "gram", "grams", "kg", "mg", "ml", "l"]
+
 	if ingredient_rows == []:
 		return pass_error(request,
 			"Don't forget to add the ingredients!",
@@ -129,6 +132,12 @@ async def create_recipe(
 		if isinstance(qty, bool) or qty <= 0:
 			return pass_error(request,
 				"Invalid quantity.",
+				submitted_form)
+
+		#checking unit
+		if normalize(u) not in accepted_units:
+			return pass_error(request,
+				"Please use one of the following units: g, gram, grams, kg, mg, ml or l!",
 				submitted_form)
 
 	#insert new recipe into the database
@@ -155,4 +164,4 @@ async def create_recipe(
 	finally:
 		conn.close()
 
-	return RedirectResponse(url="/recipes", status_code=status.HTTP_303_SEE_OTHER)
+	return RedirectResponse(url=f"/recipes/{r_id}", status_code=status.HTTP_303_SEE_OTHER)
