@@ -120,6 +120,7 @@ def is_recipe_valid(r: dict, valid_ingredients: set) -> bool:
 		return False
 
 	ingredients = set()
+	accepted_units = ["g", "gram", "grams", "mg", "kg", "ml", "l"]
 
 	for i in r["ingredients"]:
 		#checking that all ingredients are dictionaries
@@ -136,8 +137,8 @@ def is_recipe_valid(r: dict, valid_ingredients: set) -> bool:
 				isinstance(i["sort_order"], bool)):
 				return False
 
-			#checking that unit exists
-			if normalize(i["unit"]) == " ":
+			#checking that unit has an accepted value
+			if normalize(i["unit"]) not in accepted_units:
 				return False
 
  			#checking that the quantity is pozitive
@@ -172,7 +173,7 @@ def map_ingredients() -> dict:
 		with conn:
 			cursor = conn.execute("SELECT name, ingredient_id FROM ingredients ORDER BY ingredient_id")
 			for name, ingredient_id in cursor:
-				ingredient_key.update({name: ingredient_id})
+				ingredient_key.update({normalize(name): ingredient_id})
 	finally:
 		conn.close()
 
@@ -185,7 +186,7 @@ def map_recipes() -> dict:
 		with conn:
 			cursor = conn.execute("SELECT title, recipe_id FROM recipes ORDER BY recipe_id")
 			for title, recipe_id in cursor:
-				recipe_key.update({title: recipe_id})
+				recipe_key.update({normalize(title): recipe_id})
 	finally:
 		conn.close()
 
@@ -262,7 +263,6 @@ if __name__ == "__main__":
 
 	#populating the database
 	conn = get_connection()
-	cursor = conn.cursor()
 
 	try:
 		with conn:
@@ -270,34 +270,41 @@ if __name__ == "__main__":
 			for i in i_data:
 				conn.execute("""
 					INSERT OR IGNORE INTO ingredients (name, kcal, proteins, carbohydrates, fats)
-					VALUES (:name, :kcal, :proteins, :carbohydrates, :fats)
+					VALUES (?, ?, ?, ?, ?)
 					""",
-					i
+					(i["name"], i["kcal"], i["proteins"], i["carbohydrates"], i["fats"],),
 				)
-
-			#mapping ingredients to ids
-			ingredient_key = map_ingredients()
 
 			#populating the recipes table
 			for r in r_data:
 				conn.execute("""
 					INSERT OR IGNORE INTO recipes (title, cooking_h, cooking_min, servings, instructions)
-					VALUES (:title, :cooking_h, :cooking_min, :servings, :instructions)
+					VALUES (?, ?, ?, ?, ?)
 					""",
-					r
+					(r["title"], r["cooking_h"], r["cooking_min"], r["servings"], r["instructions"],),
 				)
+	finally:
+		conn.close()
 
-			#mapping recipes to ids
-			recipe_key = map_recipes()
+	#mapping ingredients
+	ingredient_key = map_ingredients()
 
+	#mapping recipes
+	recipe_key = map_recipes()
+
+	conn = get_connection()
+	try:
+		with conn:
 			#populating recipe_ingredients table
 			for r in r_data:
+				rec_id = recipe_key.get(normalize(r["title"]))
 				for i in r["ingredients"]:
+					ing_id = ingredient_key.get(normalize(i["name"]))
 					conn.execute("""
 						INSERT OR IGNORE INTO recipe_ingredients (recipe_id, ingredient_id, quantity, unit, sort_order)
 						VALUES (?, ?, ?, ?, ?)
 						""",
-						(recipe_key.get(r["title"]), ingredient_key.get(i["name"]), i["quantity"], i["unit"], i["sort_order"])
+						(rec_id, ing_id, i["quantity"], i["unit"], i["sort_order"])
 					)
 	finally:
 		conn.close()
